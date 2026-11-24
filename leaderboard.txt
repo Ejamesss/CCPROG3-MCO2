@@ -1,0 +1,3 @@
+# Candy Courier leaderboard: name|star rank|days spent|total steps
+ej|0|1|5
+Elijah|0|1|59
