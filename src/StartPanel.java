@@ -1,4 +1,5 @@
 import java.awt.BasicStroke;
+import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Font;
@@ -8,28 +9,34 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.event.ActionListener;
 import java.awt.image.BufferedImage;
-import java.io.File;
-import java.io.IOException;
-import javax.imageio.ImageIO;
 import javax.swing.JButton;
 import javax.swing.JPanel;
 
 /**
  * Main menu screen displaying the title image with clickable overlays for
  * Start Shift, How to Play, Settings, and Clock Out. Falls back to drawn
- * buttons if MainMenu.png is not available.
+ * buttons if MainMenu.jpg is not available.
  */
 public class StartPanel extends BasePanel {
 	// Menu image filename.
-	public static final String IMAGE_FILE = "MainMenu.png";
+	public static final String IMAGE_FILE = "MainMenu.jpg";
 
-	// Reference width of MainMenu.png used to scale button hitboxes.
-	private static final int ART_WIDTH = 624;
+	// Reference width of MainMenu.jpg used to scale button hitboxes.
+	private static final int ART_WIDTH = 1920;
 
-	// Button bounding boxes {x, y, width, height} on MainMenu.png.
+	// Button bounding boxes {x, y, width, height} on MainMenu.jpg.
 	private static final int[][] BUTTON_AREAS = {
-		{210, 149, 203, 42}, {210, 203, 203, 41}, {210, 257, 203, 41}, {210, 311, 203, 41}
+		{701, 529, 508, 111}, {705, 656, 507, 111}, {711, 784, 508, 111}, {706, 912, 508, 111}
 	};
+
+	// Part of the picture (title and buttons) that must stay visible, in picture pixels.
+	private static final int SAFE_WIDTH = 1240;
+
+	// Height of the picture that must stay visible, in picture pixels.
+	private static final int SAFE_HEIGHT = 1010;
+
+	// Vertical middle of the title and buttons, in picture pixels.
+	private static final int CONTENT_MIDDLE = 527;
 
 	// Loaded main menu image, or null if not found.
 	private BufferedImage menuImage;
@@ -41,12 +48,14 @@ public class StartPanel extends BasePanel {
 	private JButton[] buttons;
 
 	/**
-	 * Creates the start screen and loads MainMenu.png if present.
+	 * Creates the start screen and loads MainMenu.jpg if present.
 	 */
 	public StartPanel() {
 		super("Candy Courier", 2);
 		setChromeVisible(false);
-		menuImage = loadMenuImage();
+		setBorder(null);
+		setLayout(new BorderLayout());
+		menuImage = loadImage(IMAGE_FILE);
 
 		String[] texts = {"Start Shift", "How to Play", "Settings", "Clock Out"};
 		String[] commands = {GameView.CMD_START, GameView.CMD_HOW_TO_PLAY, GameView.CMD_SETTINGS, GameView.CMD_EXIT};
@@ -76,27 +85,6 @@ public class StartPanel extends BasePanel {
 	}
 
 	/**
-	 * Attempts to load MainMenu.png from the working directory or images folder.
-	 *
-	 * @return loaded image, or null if unavailable
-	 */
-	private static BufferedImage loadMenuImage() {
-		String[] places = {IMAGE_FILE, "images/" + IMAGE_FILE, "../images/" + IMAGE_FILE};
-		BufferedImage found = null;
-		for (int i = 0; i < places.length && found == null; i++) {
-			File file = new File(places[i]);
-			if (file.isFile()) {
-				try {
-					found = ImageIO.read(file);
-				} catch (IOException e) {
-					found = null;
-				}
-			}
-		}
-		return found;
-	}
-
-	/**
 	 * Creates a transparent button overlay with hover/press highlight for the menu image.
 	 *
 	 * @param text    button label/tooltip
@@ -111,10 +99,11 @@ public class StartPanel extends BasePanel {
 					Graphics2D g2 = (Graphics2D) g.create();
 					g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 					g2.setColor(getModel().isPressed() ? new Color(90, 80, 110, 50) : new Color(255, 255, 255, 80));
-					g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 18, 18);
+					int arc = getHeight() / 2;
+					g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, arc, arc);
 					g2.setColor(new Color(255, 255, 255, 200));
 					g2.setStroke(new BasicStroke(2.5f));
-					g2.drawRoundRect(1, 1, getWidth() - 3, getHeight() - 3, 18, 18);
+					g2.drawRoundRect(1, 1, getWidth() - 3, getHeight() - 3, arc, arc);
 					g2.dispose();
 				}
 			}
@@ -131,17 +120,25 @@ public class StartPanel extends BasePanel {
 	}
 
 	/**
-	 * Computes centered aspect-preserving bounds for drawing the menu image.
+	 * Computes where to draw the menu image: it fills the screen without distortion,
+	 * but never so large that the title or buttons are cut off.
 	 *
 	 * @return {x, y, width, height} rectangle
 	 */
 	private int[] artBounds() {
 		int w = menuArea.getWidth();
 		int h = menuArea.getHeight();
-		double scale = Math.min(w / (double) menuImage.getWidth(), h / (double) menuImage.getHeight());
+		double cover = Math.max(w / (double) menuImage.getWidth(), h / (double) menuImage.getHeight());
+		double safe = Math.min(w / (double) SAFE_WIDTH, h / (double) SAFE_HEIGHT);
+		double scale = Math.min(cover, safe);
 		int dw = (int) (menuImage.getWidth() * scale);
 		int dh = (int) (menuImage.getHeight() * scale);
-		return new int[] {(w - dw) / 2, (h - dh) / 2, dw, dh};
+		int top = (h - dh) / 2;
+		if (dh > h) {
+			// trim evenly around the title and buttons, without leaving a gap at either edge
+			top = Math.max(h - dh, Math.min(0, (int) (h / 2.0 - CONTENT_MIDDLE * scale)));
+		}
+		return new int[] {(w - dw) / 2, top, dw, dh};
 	}
 
 	/**
@@ -202,7 +199,7 @@ public class StartPanel extends BasePanel {
 	/**
 	 * Returns true if the menu image was successfully loaded.
 	 *
-	 * @return true when using MainMenu.png
+	 * @return true when using MainMenu.jpg
 	 */
 	public boolean isUsingMenuArt() {
 		return menuImage != null;

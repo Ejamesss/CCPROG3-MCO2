@@ -2,16 +2,15 @@ import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Font;
-import java.awt.GradientPaint;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
-import java.awt.RadialGradientPaint;
 import java.awt.RenderingHints;
 import java.awt.event.ActionListener;
-import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
-import java.util.Random;
+import java.io.File;
+import java.io.IOException;
+import javax.imageio.ImageIO;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComponent;
@@ -25,7 +24,7 @@ import javax.swing.border.LineBorder;
 import javax.swing.border.TitledBorder;
 
 /**
- * Shared parent panel for all game screens. Provides the pastel candy theme,
+ * Shared parent panel for all game screens. Provides the background picture,
  * screen header banner, bottom feedback message area, and layout helpers.
  */
 public abstract class BasePanel extends JPanel {
@@ -68,8 +67,11 @@ public abstract class BasePanel extends JPanel {
 	// Card section heading font.
 	protected static final Font SECTION_FONT = new Font(ROUND_FONT, Font.BOLD, 14);
 
-	// Cached rendered background image for the current window dimensions.
-	private static BufferedImage backgroundCache;
+	// Background picture file used behind every screen.
+	public static final String BACKGROUND_FILE = "GameBackground.jpg";
+
+	// Loaded background picture, or null if the file was not found.
+	private static final BufferedImage BACKGROUND_IMAGE = loadImage(BACKGROUND_FILE);
 
 	// Header title label.
 	private JLabel titleLabel;
@@ -148,112 +150,48 @@ public abstract class BasePanel extends JPanel {
 	}
 
 	/**
-	 * Paints the cached pastel background image.
+	 * Paints the background picture, stretched to cover the whole screen without distortion.
+	 * Uses a plain color if the picture is not available.
 	 *
 	 * @param g graphics context
 	 */
 	@Override
 	protected void paintComponent(Graphics g) {
-		g.drawImage(getBackgroundImage(getWidth(), getHeight()), 0, 0, null);
-	}
-
-	/**
-	 * Returns the cached background image, regenerating it if panel dimensions changed.
-	 *
-	 * @param w panel width
-	 * @param h panel height
-	 * @return background image
-	 */
-	private static BufferedImage getBackgroundImage(int w, int h) {
-		if (backgroundCache == null || backgroundCache.getWidth() != Math.max(1, w)
-				|| backgroundCache.getHeight() != Math.max(1, h)) {
-			backgroundCache = drawBackground(Math.max(1, w), Math.max(1, h));
+		if (BACKGROUND_IMAGE == null) {
+			g.setColor(BACKGROUND);
+			g.fillRect(0, 0, getWidth(), getHeight());
+		} else {
+			double scale = Math.max(getWidth() / (double) BACKGROUND_IMAGE.getWidth(),
+					getHeight() / (double) BACKGROUND_IMAGE.getHeight());
+			int w = (int) Math.ceil(BACKGROUND_IMAGE.getWidth() * scale);
+			int h = (int) Math.ceil(BACKGROUND_IMAGE.getHeight() * scale);
+			Graphics2D g2 = (Graphics2D) g.create();
+			g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+			g2.drawImage(BACKGROUND_IMAGE, (getWidth() - w) / 2, (getHeight() - h) / 2, w, h, null);
+			g2.dispose();
 		}
-		return backgroundCache;
 	}
 
 	/**
-	 * Renders the gradient pastel background with corner swirls and candy accents.
+	 * Loads a picture from the working directory or an images folder.
 	 *
-	 * @param w image width
-	 * @param h image height
-	 * @return rendered background image
+	 * @param fileName picture file name
+	 * @return loaded picture, or null if unavailable
 	 */
-	private static BufferedImage drawBackground(int w, int h) {
-		BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
-		Graphics2D g = img.createGraphics();
-		g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-		g.setPaint(new GradientPaint(0, 0, new Color(247, 245, 246), w, h, new Color(240, 244, 246)));
-		g.fillRect(0, 0, w, h);
-		Color peach = new Color(246, 196, 178);
-		Color mint = new Color(178, 226, 212);
-		Color lavender = new Color(214, 200, 236);
-		int r = Math.max(w, h) / 3;
-		swirl(g, 0, 0, r, peach);
-		swirl(g, 0, h, r, peach);
-		swirl(g, w, 0, r, mint);
-		swirl(g, w, h, r, mint);
-		glow(g, w * 3 / 4, h / 2, r * 2 / 3, lavender);
-
-		// fixed seed keeps background pattern consistent on resize
-		Random rand = new Random(7);
-		Color[] colors = {peach, mint, lavender, new Color(250, 214, 140), new Color(245, 170, 190),
-			new Color(170, 205, 240)};
-		for (int i = 0; i < 70; i++) {
-			int x = rand.nextInt(w);
-			int y = rand.nextInt(h);
-			int s = 6 + rand.nextInt(10);
-			Color c = colors[rand.nextInt(colors.length)];
-			g.setColor(new Color(c.getRed(), c.getGreen(), c.getBlue(), 150));
-			int kind = rand.nextInt(3);
-			if (kind == 0) {
-				g.fillOval(x, y, s, s);
-			} else if (kind == 1) {
-				g.fillRoundRect(x, y, s, s * 3 / 4, s / 2, s / 2);
-			} else {
-				g.fillArc(x, y, s, s, 0, 180);
-				g.fillArc(x + s - 1, y, s, s, 0, 180);
-				g.fillPolygon(new int[] {x, x + 2 * s - 1, x + s}, new int[] {y + s / 2, y + s / 2, y + s + s / 2}, 3);
+	protected static BufferedImage loadImage(String fileName) {
+		String[] places = {fileName, "images/" + fileName, "../images/" + fileName};
+		BufferedImage found = null;
+		for (int i = 0; i < places.length && found == null; i++) {
+			File file = new File(places[i]);
+			if (file.isFile()) {
+				try {
+					found = ImageIO.read(file);
+				} catch (IOException e) {
+					found = null;
+				}
 			}
 		}
-		g.dispose();
-		return img;
-	}
-
-	/**
-	 * Draws a radial color glow with concentric arc rings.
-	 *
-	 * @param g     graphics context
-	 * @param cx    center x
-	 * @param cy    center y
-	 * @param r     radius
-	 * @param color glow color
-	 */
-	private static void swirl(Graphics2D g, int cx, int cy, int r, Color color) {
-		glow(g, cx, cy, r, color);
-		g.setStroke(new BasicStroke(5f));
-		for (int i = 1; i <= 6; i++) {
-			int rr = r * i / 7;
-			g.setColor(new Color(255, 255, 255, 70));
-			g.drawArc(cx - rr, cy - rr, 2 * rr, 2 * rr, i * 37, 250);
-		}
-	}
-
-	/**
-	 * Paints a soft circular radial gradient fading out to transparent.
-	 *
-	 * @param g     graphics context
-	 * @param cx    center x
-	 * @param cy    center y
-	 * @param r     radius
-	 * @param color base color
-	 */
-	private static void glow(Graphics2D g, int cx, int cy, int r, Color color) {
-		Color clear = new Color(color.getRed(), color.getGreen(), color.getBlue(), 0);
-		Color strong = new Color(color.getRed(), color.getGreen(), color.getBlue(), 190);
-		g.setPaint(new RadialGradientPaint(new Point2D.Float(cx, cy), r, new float[] {0f, 1f},
-				new Color[] {strong, clear}));
-		g.fillOval(cx - r, cy - r, 2 * r, 2 * r);
+		return found;
 	}
 
 	/**
